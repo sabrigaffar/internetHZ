@@ -205,13 +205,11 @@ class MainActivity : AppCompatActivity() {
                 setPadding(24, 20, 24, 20)
 
                 if (keyNum != null && keyNum >= 500) {
-                    // مجلد له تردد فرعي (مثل 1200:1_Docs)
                     text = "📁  $label   —   افتح التردد $keyNum Hz"
                     setOnClickListener {
                         tuneToFrequency(keyNum)
                     }
                 } else {
-                    // ملف داخل المجلد الحالي (مثل 1:plan.txt)
                     val txFreq = currentFreq + SpectralProtocol.DUPLEX_OFFSET
                     text = "📄  [$key] $label   —   اضغط للطلب ($txFreq Hz)"
                     setOnClickListener {
@@ -342,7 +340,6 @@ class MainActivity : AppCompatActivity() {
             )
             val bufBytes = maxOf(minBuf * 2, 8192)
 
-            // محاولة فتح الصوت الخام UNPROCESSED أولاً لتجنب فلاتر الضجيج
             val sources = listOf(
                 MediaRecorder.AudioSource.UNPROCESSED to "UNPROCESSED (خام)",
                 MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
