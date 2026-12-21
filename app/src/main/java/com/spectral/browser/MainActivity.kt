@@ -420,7 +420,6 @@ class MainActivity : AppCompatActivity() {
         val ts = timeFmt.format(Date())
         logLines.addFirst("[$ts] $msg")
         while (logLines.size > 14) logLines.removeLast()
-        tvLog.text = logLines.joinToString("
-")
+        tvLog.text = logLines.joinToString("\n")
     }
 }
