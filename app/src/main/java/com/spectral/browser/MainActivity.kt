@@ -60,6 +60,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvSubtitle: TextView
     private lateinit var btnSwitchEngine: Button
+    private lateinit var btnOpenSdr: Button
     private lateinit var btnOpenProbe: Button
     private lateinit var btnToggleListen: Button
     private lateinit var btnReqIndex: Button
@@ -165,6 +166,7 @@ window.applySpectralDelta = function(patch) {
 
         tvSubtitle = findViewById(R.id.tvSubtitle)
         btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
+        btnOpenSdr = findViewById(R.id.btnOpenSdr)
         btnOpenProbe = findViewById(R.id.btnOpenProbe)
         btnToggleListen = findViewById(R.id.btnToggleListen)
         btnReqIndex = findViewById(R.id.btnReqIndex)
@@ -200,6 +202,11 @@ window.applySpectralDelta = function(patch) {
                     injectDeltaJsonIntoWebView(pending)
                 }
             }
+        }
+
+        btnOpenSdr.setOnClickListener {
+            stopListening()
+            startActivity(Intent(this, SdrActivity::class.java))
         }
 
         btnOpenProbe.setOnClickListener {
@@ -832,7 +839,14 @@ window.applySpectralDelta = function(patch) {
 
     private fun stopListening() {
         isListening.set(false)
+        val prevThread = rxThread
         rxThread = null
+        if (prevThread != null && prevThread != Thread.currentThread()) {
+            try {
+                prevThread.join(450)
+            } catch (_: InterruptedException) {
+            }
+        }
         btnToggleListen.text = "تفعيل الاستقبال اللحظي ⚡"
         btnToggleListen.setBackgroundColor(ContextCompat.getColor(this, R.color.accent_green))
         tvStatus.text = "الحالة: متوقف"

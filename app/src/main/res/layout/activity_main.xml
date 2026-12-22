@@ -16,7 +16,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="⚡ المتصفح الطيفي — Hyper-Live v2.0"
+            android:text="⚡ المتصفح الطيفي — Hyper-Live &amp; SDR v3.0"
             android:textColor="@color/primary_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />
@@ -30,6 +30,18 @@
             android:text="360 حاملة OFDM (0.5-17.7 kHz) | حتى 82.7 kbps + Reed-Solomon + Delta-DOM"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
+
+        <!-- زر راديو SDR والأيونوسفير الحي v3.0 -->
+        <Button
+            android:id="@+id/btnOpenSdr"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="8dp"
+            android:backgroundTint="#0F3443"
+            android:text="📡 راديو SDR والأيونوسفير الحي (HF-DRM + KiwiSDR + RTL-SDR)"
+            android:textColor="@color/primary_cyan"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
 
         <!-- أزرار التبديل والمسبار -->
         <LinearLayout

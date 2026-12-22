@@ -1,9 +1,8 @@
-# SpectralBrowser v2.0 — Hyper-Live Web & Delta Stream
+# SpectralBrowser v3.0 — Hyper-Live Acoustic + SDR & HF-DRM Ionosphere
 
-- **محرك Hyper-Live v2.0 (`HyperModem.kt`):** استقبال `Coherent Wideband OFDM` (`517 – 17,743 Hz`, `360` حاملة بيانات + `41` نغمة مرجعية `Pilots`) بسرعة خام تلقائية:
-  - `QPSK`: `27.6 kbps` (`20×` أسرع من v1.1)
-  - `16-QAM`: `55.1 kbps` (`40×` أسرع من v1.1)
-  - `64-QAM`: `82.7 kbps` (`60×` أسرع من v1.1)
-- **تصحيح أخطاء أمامي (`ReedSolomonGF256.kt`):** إصلاح أخطاء البايتات فورياً بدون إعادة إرسال.
-- **تحديث الويب اللحظي (`Delta-DOM WebView`):** حقن تحديثات `JSON` في صفحة الويب المفتوحة خلال `~130ms` بدون إعادة تحميل الصفحة وبدون إنترنت.
-- **مسبار السقف الفيزيائي (`ProbeActivity`) + محرك `Turbo v1.1` الاحتياطي:** مدمجان داخل نفس التطبيق.
+- **قمرة راديو SDR والأيونوسفير (`SdrActivity.kt` + `HfDrmModem.kt` + `KiwiSdrClient.kt`):**
+  - استقبال حي مباشر من محطات **`KiwiSDR`** العالمية (ترددات `0–30 MHz` بوضع `Complex I/Q 12 kHz`) مع عرض طيف `32` عموداً ومقياس `S-Meter (dBm)` وعداد صواعق البرق `QRN`.
+  - دعم عميل **`rtl_tcp`** القياسي لاستقبال دونجل **`RTL-SDR`** عبر كابل `USB-OTG` (`127.0.0.1:14423`).
+  - محرك **`HF-DRM N=256`** كامل على معالج الهاتف (`48 Comb Pilots` + `44-tap 2D LMMSE` + كابت برق تكيّفي `MAD` + كشف الحافة الأمامية + تصحيح **`RS-48 GMD Soft-Erasure Decoding`**) مع مختبر صمود مدمج يعمل حياً على ضوضاء `KiwiSDR` أو أوفلاين في وضع الطيران.
+- **محرك الصوت الفائق `Hyper-Live v2.0` (`55.1 kbps` + `Delta-DOM WebView` الأوفلاين + مسبار السقف الفيزيائي):**
+  - مدمج بالكامل مع إصلاح تزامن تبديل المحرك (`rxThread.join(450)`).
