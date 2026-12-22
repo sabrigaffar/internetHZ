@@ -16,7 +16,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="المتصفح الطيفي — SpectralBrowser v0.1"
+            android:text="المتصفح الطيفي — SpectralBrowser v0.2"
             android:textColor="@color/primary_cyan"
             android:textSize="20sp"
             android:textStyle="bold" />
@@ -26,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:layout_marginBottom="14dp"
-            android:text="تصفّح قرص الكمبيوتر عبر الترددات بدون إنترنت أو Wi-Fi"
+            android:text="استقبال وحفظ حقيقي للملفات عبر الترددات بدون Wi-Fi أو إنترنت"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -118,7 +118,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- بطاقة الحالة وقوة الإشارة -->
+        <!-- بطاقة الحالة وقوة الإشارة وتقدم الحزمة الحي -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -140,7 +140,8 @@
                     android:layout_weight="1"
                     android:text="الحالة: متوقف — اضغط ابدأ الاستماع"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btnToggleListen"
@@ -156,8 +157,8 @@
                 android:id="@+id/tvSignalLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="قوة إشارة القناة: 0%"
+                android:layout_marginTop="10dp"
+                android:text="قوة إشارة القناة: 0% (-66 dB)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -170,6 +171,35 @@
                 android:max="100"
                 android:progress="0"
                 android:progressTint="@color/primary_cyan" />
+
+            <TextView
+                android:id="@+id/tvPacketProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="تقدم الحزمة الجارية: بانتظار قفل التزامن (SYNC)..."
+                android:textColor="@color/accent_amber"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ProgressBar
+                android:id="@+id/pbPacket"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="10dp"
+                android:layout_marginTop="4dp"
+                android:max="100"
+                android:progress="0"
+                android:progressTint="@color/accent_green" />
+
+            <TextView
+                android:id="@+id/tvStats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="الإحصاءات: حزم سليمة: 0 | أخطاء CRC: 0 | ملفات محفوظة: 0"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- بطاقة المجلدات والملفات الملتقطة -->
@@ -195,7 +225,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="وجّه ميكروفون الهاتف نحو سماعة الكمبيوتر (مسافة 30-50 سم) وانتظر 10-15 ثانية لالتقاط الفهرس..."
+                android:text="وجّه ميكروفون الهاتف نحو سماعة الكمبيوتر (مسافة 30-50 سم) وانتظر التقاط التزامن..."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -207,7 +237,7 @@
                 android:orientation="vertical" />
         </LinearLayout>
 
-        <!-- بطاقة عرض محتوى الملف المستلم -->
+        <!-- بطاقة عرض محتوى الملف المستلم + مسار الحفظ -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -226,6 +256,15 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvSavedPath"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="مسار الحفظ على الهاتف: Downloads/SpectralInternet/"
+                android:textColor="@color/accent_amber"
+                android:textSize="12sp" />
+
+            <TextView
                 android:id="@+id/tvFileContent"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -233,12 +272,12 @@
                 android:background="@drawable/bg_input"
                 android:minHeight="76dp"
                 android:padding="10dp"
-                android:text="لم يتم استلام ملف بعد. ادخل لمجلد واضغط على ملف لإرسال الطلب على التردد المزاح (+2500 Hz)."
+                android:text="لم يتم استلام ملف بعد. في وضع البث الشامل (--broadcast-all) ستنزل الملفات تلقائياً وتُحفظ على ذاكرة الهاتف."
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- سجل الإشارات والحزم -->
+        <!-- بطاقة خزينة الملفات المحفوظة محلياً (Cache) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -248,18 +287,72 @@
             android:padding="14dp">
 
             <TextView
+                android:id="@+id/tvCacheHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="سجل البروتوكول الحي"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp"
+                android:text="الملفات المحفوظة على الهاتف (0)"
+                android:textColor="@color/primary_cyan"
+                android:textSize="15sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCacheEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="كل ملف يُستلم عبر الترددات يُحفظ تلقائياً في مجلد التنزيلات (Downloads/SpectralInternet) ويظهر هنا لإعادة فتحه في أي وقت."
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/cacheContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <!-- سجل البروتوكول الحي المفصّل -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="سجل البروتوكول الحي (المراحل + التحقق)"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnClearLog"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:backgroundTint="#1E293B"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="0dp"
+                    android:text="مسح"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvLog"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="8dp"
                 android:fontFamily="monospace"
                 android:textColor="#7DD3FC"
                 android:textSize="11sp" />

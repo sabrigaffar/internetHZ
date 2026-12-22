@@ -8,14 +8,14 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Spectral-Audio v0.1 — مطابق حرفياً لثوابت وخوارزميات server.py على الكمبيوتر.
+ * Spectral-Audio v0.1/v0.2 — مطابق حرفياً لثوابت وخوارزميات server.py على الكمبيوتر.
  */
 object SpectralProtocol {
     const val SAMPLE_RATE = 44100
     const val SHIFT_HZ = 35.0
     const val HOP_SAMPLES = 220
     const val HOPS_PER_BIT = 7
-    const val BIT_SAMPLES = HOP_SAMPLES * HOPS_PER_BIT // 1540
+    const val BIT_SAMPLES = HOP_SAMPLES * HOPS_PER_BIT // 1540 (~34.92ms -> ~28.64 bps)
     const val WINDOW_SAMPLES = 1320
 
     const val ROOT_FREQ = 1000
@@ -30,6 +30,13 @@ object SpectralProtocol {
     val SYNC_BYTES = byteArrayOf(0xAA.toByte(), 0xAA.toByte(), 0x7E.toByte())
     val SYNC_BITS: IntArray = bytesToBits(SYNC_BYTES)
     val HIST_LEN = (SYNC_BITS.size - 1) * HOPS_PER_BIT + 1 // 162
+
+    fun typeLabel(pktType: Int): String = when (pktType) {
+        TYPE_INDEX -> "فهرس (0x01)"
+        TYPE_FILE -> "ملف (0x02)"
+        TYPE_REQ_FILE -> "طلب ملف (0x10)"
+        else -> "غير معروف (0x${pktType.toString(16)})"
+    }
 
     fun crc8(data: ByteArray): Int {
         var crc = 0
@@ -92,9 +99,6 @@ object SpectralProtocol {
         return bits
     }
 
-    /**
-     * يولّد إشارة CPFSK جاهزة للبث عبر AudioTrack (لإرسال طلب الملف على تردد الإزاحة +2500 Hz).
-     */
     fun synthesizePacketPcm(
         centerFreq: Double,
         pktType: Int,
@@ -104,7 +108,7 @@ object SpectralProtocol {
     ): ShortArray {
         val packetBits = buildPacketBits(pktType, payload)
         val totalBits = packetBits.size * repeats
-        val leadSilence = 2205 // ~50ms صمت مبدئي لمنع الطقطقة
+        val leadSilence = 2205
         val totalSamples = leadSilence + totalBits * BIT_SAMPLES + leadSilence
         val pcm = ShortArray(totalSamples)
 
@@ -134,11 +138,18 @@ object SpectralProtocol {
     }
 }
 
+interface DemodListener {
+    fun onSyncLocked(freq: Double, corr: Double, avgAmp: Double)
+    fun onHeaderDecoded(freq: Double, pktType: Int, pktLen: Int)
+    fun onProgress(freq: Double, pktType: Int, bytesReceived: Int, totalBytes: Int, stageLabel: String, peakAmp: Double)
+    fun onPacket(freq: Double, pktType: Int, payload: ByteArray, crcByte: Int)
+    fun onCrcError(freq: Double, pktType: Int, pktLen: Int, expectedCrc: Int, actualCrc: Int)
+}
+
 class ChannelDemodulator(
     val centerFreq: Double,
     private val minAmp: Double = 0.0005,
-    private val onPacket: (freq: Double, pktType: Int, payload: ByteArray) -> Unit,
-    private val onTelemetry: ((amp: Double, state: String) -> Unit)? = null
+    private val listener: DemodListener
 ) {
     private val w0Cos = DoubleArray(SpectralProtocol.WINDOW_SAMPLES)
     private val w0Sin = DoubleArray(SpectralProtocol.WINDOW_SAMPLES)
@@ -148,7 +159,6 @@ class ChannelDemodulator(
     private var sampleBuf = DoubleArray(16384)
     private var sampleLen = 0
 
-    // مخزن دائري مطابق لـ collections.deque(maxlen=HIST_LEN)
     private val softHist = DoubleArray(SpectralProtocol.HIST_LEN)
     private val ampHist = DoubleArray(SpectralProtocol.HIST_LEN)
     private var histCount = 0
@@ -157,6 +167,7 @@ class ChannelDemodulator(
     private enum class State { SEARCH, PEAK_HOLD, READ_HEADER, READ_PAYLOAD }
     private var state = State.SEARCH
     private var bestCorr = 0.0
+    private var bestAvgAmp = 0.0
     private var hopsSinceBest = 0
     private var hopsWait = 0
     private val rxBits = ArrayList<Int>(2048)
@@ -164,6 +175,7 @@ class ChannelDemodulator(
     private var pktLen = 0
     private var targetBits = 0
     private var telemetryCounter = 0
+    private var windowPeakAmp = 0.0
 
     init {
         val n = SpectralProtocol.WINDOW_SAMPLES
@@ -191,6 +203,9 @@ class ChannelDemodulator(
         histCount = 0
         histWriteIdx = 0
         rxBits.clear()
+        pktType = 0
+        pktLen = 0
+        targetBits = 0
     }
 
     private fun pushHist(soft: Double, amp: Double) {
@@ -213,6 +228,13 @@ class ChannelDemodulator(
             ampSum += a
         }
         return Pair(corrSum / syncBits.size, ampSum / syncBits.size)
+    }
+
+    private fun currentStageLabel(): String = when (state) {
+        State.SEARCH -> "1/4 مسح التردد بحثاً عن التزامن..."
+        State.PEAK_HOLD -> "2/4 تم التقاط إشارة التزامن (SYNC)..."
+        State.READ_HEADER -> "3/4 قراءة ترويسة الحزمة (النوع والحجم)..."
+        State.READ_PAYLOAD -> "4/4 جاري استلام ${SpectralProtocol.typeLabel(pktType)}..."
     }
 
     fun feed(pcm: ShortArray, count: Int) {
@@ -246,19 +268,17 @@ class ChannelDemodulator(
             val amp0 = hypot(re0, im0)
             val amp1 = hypot(re1, im1)
             val ampMax = max(amp0, amp1)
+            if (ampMax > windowPeakAmp) windowPeakAmp = ampMax
+
             val soft = (amp1 - amp0) / (amp1 + amp0 + 1e-12)
             pushHist(soft, ampMax)
 
             telemetryCounter++
             if (telemetryCounter >= 20) {
                 telemetryCounter = 0
-                val stateLabel = when (state) {
-                    State.SEARCH -> "جاري مسح التردد..."
-                    State.PEAK_HOLD -> "تم التقاط التزامن!"
-                    State.READ_HEADER -> "قراءة ترويسة الحزمة..."
-                    State.READ_PAYLOAD -> "جاري استقبال البيانات..."
-                }
-                onTelemetry?.invoke(ampMax, stateLabel)
+                val bytesDone = if (state == State.READ_PAYLOAD) min(pktLen, rxBits.size / 8) else 0
+                listener.onProgress(centerFreq, pktType, bytesDone, pktLen, currentStageLabel(), windowPeakAmp)
+                windowPeakAmp = 0.0
             }
 
             when (state) {
@@ -267,6 +287,7 @@ class ChannelDemodulator(
                     if (avgAmp >= minAmp && corr >= 0.72) {
                         state = State.PEAK_HOLD
                         bestCorr = corr
+                        bestAvgAmp = avgAmp
                         hopsSinceBest = 0
                     }
                 }
@@ -274,11 +295,13 @@ class ChannelDemodulator(
                     val (corr, avgAmp) = computeSyncCorr()
                     if (avgAmp >= minAmp && corr > bestCorr) {
                         bestCorr = corr
+                        bestAvgAmp = avgAmp
                         hopsSinceBest = 0
                     } else {
                         hopsSinceBest++
                     }
                     if (hopsSinceBest >= 2) {
+                        listener.onSyncLocked(centerFreq, bestCorr, bestAvgAmp)
                         state = State.READ_HEADER
                         hopsWait = SpectralProtocol.HOPS_PER_BIT - hopsSinceBest
                         rxBits.clear()
@@ -299,6 +322,7 @@ class ChannelDemodulator(
                             if (!validType || pktLen > SpectralProtocol.MAX_PAYLOAD) {
                                 resetSearch()
                             } else {
+                                listener.onHeaderDecoded(centerFreq, pktType, pktLen)
                                 targetBits = (pktLen + 1) * 8
                                 rxBits.clear()
                                 state = State.READ_PAYLOAD
@@ -311,6 +335,15 @@ class ChannelDemodulator(
                     if (hopsWait == 0) {
                         rxBits.add(if (soft > 0.0) 1 else 0)
                         hopsWait = SpectralProtocol.HOPS_PER_BIT
+
+                        if (rxBits.size % 8 == 0 && rxBits.size < targetBits) {
+                            val bytesDone = min(pktLen, rxBits.size / 8)
+                            listener.onProgress(
+                                centerFreq, pktType, bytesDone, pktLen,
+                                currentStageLabel(), max(windowPeakAmp, ampMax)
+                            )
+                        }
+
                         if (rxBits.size == targetBits) {
                             val raw = SpectralProtocol.bitsToBytes(rxBits)
                             val payload = raw.copyOfRange(0, pktLen)
@@ -321,7 +354,9 @@ class ChannelDemodulator(
                             payload.copyInto(body, 2)
                             val expected = SpectralProtocol.crc8(body)
                             if (expected == rxCrc) {
-                                onPacket(centerFreq, pktType, payload)
+                                listener.onPacket(centerFreq, pktType, payload, rxCrc)
+                            } else {
+                                listener.onCrcError(centerFreq, pktType, pktLen, expected, rxCrc)
                             }
                             resetSearch()
                         }
