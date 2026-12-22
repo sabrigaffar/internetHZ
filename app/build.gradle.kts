@@ -11,8 +11,8 @@ android {
         applicationId = "com.spectral.browser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.2-probe"
+        versionCode = 5
+        versionName = "2.0-hyper"
     }
 
     buildTypes {

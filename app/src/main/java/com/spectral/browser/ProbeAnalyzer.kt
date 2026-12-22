@@ -93,6 +93,68 @@ class ComplexFft1024 {
             size = size shl 1
         }
     }
+
+    fun computeComplexInPlace(re: DoubleArray, im: DoubleArray) {
+        for (i in 0 until n) {
+            val j = bitRev[i]
+            if (j > i) {
+                val tr = re[i]; re[i] = re[j]; re[j] = tr
+                val ti = im[i]; im[i] = im[j]; im[j] = ti
+            }
+        }
+        var size = 2
+        while (size <= n) {
+            val half = size ushr 1
+            val step = n / size
+            var i = 0
+            while (i < n) {
+                var k = 0
+                for (j in i until i + half) {
+                    val c = cosTable[k]
+                    val s = sinTable[k]
+                    val tRe = re[j + half] * c - im[j + half] * s
+                    val tIm = re[j + half] * s + im[j + half] * c
+                    re[j + half] = re[j] - tRe
+                    im[j + half] = im[j] - tIm
+                    re[j] += tRe
+                    im[j] += tIm
+                    k += step
+                }
+                i += size
+            }
+            size = size shl 1
+        }
+    }
+
+    /**
+     * Exact equivalent of numpy.fft.irfft(halfSpec, n=1024) using Hermitian symmetry + FFT(conj(X))/N.
+     */
+    fun inverseRealHalf(
+        halfRe: DoubleArray,
+        halfIm: DoubleArray,
+        workRe: DoubleArray,
+        workIm: DoubleArray,
+        outReal: DoubleArray
+    ) {
+        workRe[0] = halfRe[0]
+        workIm[0] = 0.0
+        val half = n / 2
+        workRe[half] = halfRe[half]
+        workIm[half] = 0.0
+        for (k in 1 until half) {
+            val r = halfRe[k]
+            val imVal = halfIm[k]
+            workRe[k] = r
+            workIm[k] = -imVal
+            workRe[n - k] = r
+            workIm[n - k] = imVal
+        }
+        computeComplexInPlace(workRe, workIm)
+        val invN = 1.0 / n.toDouble()
+        for (i in 0 until n) {
+            outReal[i] = workRe[i] * invN
+        }
+    }
 }
 
 object ProbeAnalyzer {

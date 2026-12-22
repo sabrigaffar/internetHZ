@@ -16,29 +16,51 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="المتصفح الطيفي السريع — Spectral-Turbo v1.0"
+            android:text="⚡ المتصفح الطيفي — Hyper-Live v2.0"
             android:textColor="@color/primary_cyan"
             android:textSize="19sp"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/tvSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:layout_marginBottom="8dp"
-            android:text="20 قناة صوتية متوازية (~1,378 بت/ث) | استعداد صامت + مسبار السقف الفيزيائي"
+            android:text="360 حاملة OFDM (0.5-17.7 kHz) | حتى 82.7 kbps + Reed-Solomon + Delta-DOM"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnOpenProbe"
+        <!-- أزرار التبديل والمسبار -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:backgroundTint="#1E293B"
-            android:text="🔬 مسبار السقف الفيزيائي (MIMO + SNR 20kHz)"
-            android:textColor="@color/accent_amber"
-            android:textStyle="bold" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSwitchEngine"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1E293B"
+                android:text="المحرك: ⚡ Hyper v2.0"
+                android:textColor="@color/primary_cyan"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnOpenProbe"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1E293B"
+                android:text="🔬 مسبار السقف الفيزيائي"
+                android:textColor="@color/accent_amber"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <!-- بطاقة التحكم والرادار الطيفي الحي -->
         <LinearLayout
@@ -60,7 +82,7 @@
                     android:layout_height="44dp"
                     android:layout_weight="1"
                     android:backgroundTint="@color/accent_green"
-                    android:text="تفعيل الاستعداد الصامت"
+                    android:text="تفعيل الاستقبال اللحظي ⚡"
                     android:textColor="@color/bg_dark"
                     android:textStyle="bold" />
 
@@ -80,24 +102,37 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="الحالة: متوقف — اضغط تفعيل الاستعداد الصامت"
+                android:text="الحالة: متوقف — اضغط تفعيل الاستقبال اللحظي ثم شغّل server_hyper.py"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
-            <!-- محلل الطيف الحي للـ 20 قناة -->
+            <!-- محلل الطيف الحي (32 عموداً في Hyper v2.0) -->
             <com.spectral.browser.SpectrumView
                 android:id="@+id/spectrumView"
                 android:layout_width="match_parent"
-                android:layout_height="74dp"
+                android:layout_height="70dp"
                 android:layout_marginTop="8dp" />
+
+            <!-- شريط مقاييس Hyper-Live (الوضع + EVM + RS FEC) -->
+            <TextView
+                android:id="@+id/tvHyperMetrics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input"
+                android:padding="8dp"
+                android:text="السرعة المكتشفة: — | نقاء EVM: — | تصحيح RS-FEC: 0 B | دلتا: 0"
+                android:textColor="@color/accent_green"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvTransferProgress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="تقدم النقل المتوازي: في انتظار نبضة البث..."
+                android:layout_marginTop="6dp"
+                android:text="تقدم الاستقبال: في انتظار نبضة Hyper-Live..."
                 android:textColor="@color/accent_amber"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -106,68 +141,23 @@
                 android:id="@+id/pbTransfer"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="10dp"
+                android:layout_height="8dp"
                 android:layout_marginTop="4dp"
                 android:max="100"
                 android:progress="0"
                 android:progressTint="@color/accent_green" />
-
-            <Button
-                android:id="@+id/btnReqMissing"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginTop="8dp"
-                android:backgroundTint="@color/accent_amber"
-                android:text="طلب إعادة بث القطع الناقصة فقط"
-                android:textColor="@color/bg_dark"
-                android:textStyle="bold"
-                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tvStats"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="القطع السليمة: 0 | أخطاء CRC-16: 0 | ملفات مكتملة: 0"
+                android:text="حزم سليمة: 0 | أخطاء: 0 | ملفات مكتملة: 0"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
 
-        <!-- بطاقة الفهرس المستلم من القرص -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="12dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="ملفات السيرفر (اضغط لطلب البث السريع)"
-                android:textColor="@color/primary_cyan"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvIndexEmpty"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="في وضع الاستعداد: اضغط 'طلب الفهرس' أو اكتب index / send 1 على الكمبيوتر."
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:id="@+id/indexContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="vertical" />
-        </LinearLayout>
-
-        <!-- بطاقة العارض الذكي (نص + صفحة ويب HTML + صورة) -->
+        <!-- بطاقة العارض الذكي (لوحة Delta-DOM اللحظية + الويب + الصور + النصوص) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -180,7 +170,7 @@
                 android:id="@+id/tvViewerHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="عارض المحتوى المستلم (نص / ويب / صورة)"
+                android:text="عارض البث اللحظي (Delta-DOM / ويب / صور / نص)"
                 android:textColor="@color/accent_green"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -189,27 +179,15 @@
                 android:id="@+id/tvSavedPath"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="3dp"
                 android:text="مسار الحفظ: Downloads/SpectralInternet/"
                 android:textColor="@color/accent_amber"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tvTextViewer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_input"
-                android:minHeight="76dp"
-                android:padding="10dp"
-                android:text="جاهز لاستقبال الملفات النصية، صفحات الويب HTML، والصور عبر 20 قناة صوتية متوازية."
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                android:textSize="11.5sp" />
 
             <WebView
                 android:id="@+id/webViewer"
                 android:layout_width="match_parent"
-                android:layout_height="260dp"
+                android:layout_height="340dp"
                 android:layout_marginTop="8dp"
                 android:visibility="gone" />
 
@@ -223,6 +201,52 @@
                 android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvTextViewer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input"
+                android:minHeight="76dp"
+                android:padding="10dp"
+                android:text="جاهز لاستقبال البث اللحظي! جرّب على الكمبيوتر: bench أو delta market أو chat أو web bbc"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp" />
+        </LinearLayout>
+
+        <!-- بطاقة الفهرس المستلم من السيرفر -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="فهرس ملفات السيرفر"
+                android:textColor="@color/primary_cyan"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvIndexEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="اكتب index على الكمبيوتر لعرض ملفات القرص هنا خلال ~130 مللي ثانية."
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/indexContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical" />
         </LinearLayout>
 
         <!-- خزينة الملفات المحفوظة -->
@@ -240,7 +264,7 @@
                 android:layout_height="wrap_content"
                 android:text="الملفات المحفوظة على الهاتف (0)"
                 android:textColor="@color/primary_cyan"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -270,7 +294,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="سجل البروتوكول المتوازي الحي"
+                    android:text="سجل Hyper-Live الحي (السرعة + EVM + RS)"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp"
                     android:textStyle="bold" />

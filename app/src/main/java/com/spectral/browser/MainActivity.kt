@@ -18,6 +18,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.view.View
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -27,6 +28,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
@@ -56,13 +58,15 @@ data class SavedTurboFile(
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var tvSubtitle: TextView
+    private lateinit var btnSwitchEngine: Button
     private lateinit var btnOpenProbe: Button
     private lateinit var btnToggleListen: Button
     private lateinit var btnReqIndex: Button
-    private lateinit var btnReqMissing: Button
     private lateinit var btnClearLog: Button
     private lateinit var tvStatus: TextView
     private lateinit var spectrumView: SpectrumView
+    private lateinit var tvHyperMetrics: TextView
     private lateinit var tvTransferProgress: TextView
     private lateinit var pbTransfer: ProgressBar
     private lateinit var tvStats: TextView
@@ -79,35 +83,95 @@ class MainActivity : AppCompatActivity() {
 
     private val isListening = AtomicBoolean(false)
     private val isTransmitting = AtomicBoolean(false)
+    private var useHyperEngine = true
     private var rxThread: Thread? = null
+
     @Volatile
-    private var demodulator: TurboDemodulator? = null
+    private var hyperDemod: HyperLiveDemodulator? = null
+    @Volatile
+    private var legacyDemod: TurboDemodulator? = null
 
     private val activeTransfers = HashMap<Int, TransferBuffer>()
     private val savedFiles = LinkedHashMap<String, SavedTurboFile>()
     private val logLines = ArrayDeque<String>()
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-    private var lastIncompleteFileId: Int = -1
-    private var okChunksCount = 0
-    private var crcErrorsCount = 0
+    private var deltaDashboardLoaded = false
+    private var pendingDeltaJson: String? = null
+
+    private var okPacketsCount = 0
+    private var errorPacketsCount = 0
+    private var totalRsRepairedBytes = 0
+    private var deltaUpdatesCount = 0
+    private var lastModeLabel = "—"
+    private var lastEvmDb = 0.0
 
     companion object {
         private const val REQ_AUDIO_PERMISSION = 101
         private const val SUBFOLDER_NAME = "SpectralInternet"
+
+        private val FALLBACK_DELTA_HTML = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<style>
+body{background:#0b1220;color:#f1f5f9;font-family:sans-serif;margin:0;padding:12px}
+.hdr{display:flex;justify-content:space-between;align-items:center;background:#131f33;border:1px solid #10b981;border-radius:10px;padding:8px 12px;margin-bottom:10px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#10b981;margin-left:6px}
+.title{color:#00d4ff;font-size:15px;font-weight:bold}
+.sub{color:#94a3b8;font-size:11px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.card{background:#131f33;border:1px solid #233554;border-radius:10px;padding:10px;transition:background .35s,border-color .35s}
+.card.flash{background:#10382e;border-color:#10b981}
+.ck{color:#94a3b8;font-size:11px} .cv{font-size:17px;font-weight:bold;color:#f8fafc;margin:3px 0}
+.cd{font-size:11px;font-weight:bold} .up{color:#10b981} .dn{color:#ef4444}
+.item{background:#131f33;border-right:3px solid #00d4ff;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px}
+.it-ts{color:#94a3b8;font-size:10.5px;margin-bottom:2px}
+</style></head><body>
+<div class="hdr">
+  <div><div class="title"><span class="dot"></span>بث Hyper-Live اللحظي (التحاق فوري)</div><div class="sub" id="sub">تحديث Delta-DOM بدون إنترنت</div></div>
+  <div class="sub" id="clock">--:--:--</div>
+</div>
+<div class="grid" id="grid"></div>
+<div id="feed"></div>
+<script>
+const grid = document.getElementById('grid');
+const feed = document.getElementById('feed');
+function renderCard(c, flash) {
+  let el = document.getElementById('c_' + c.id);
+  if (!el) { el = document.createElement('div'); el.id = 'c_' + c.id; el.className = 'card'; grid.appendChild(el); }
+  const cls = (c.chg && c.chg.startsWith('-')) ? 'dn' : 'up';
+  el.innerHTML = '<div class="ck">' + c.k + '</div><div class="cv">' + c.v + '</div><div class="cd ' + cls + '">' + (c.chg || '') + '</div>';
+  if (flash) { el.classList.add('flash'); setTimeout(function(){ el.classList.remove('flash'); }, 450); }
+}
+function addFeedItem(it) {
+  const d = document.createElement('div');
+  d.className = 'item';
+  d.innerHTML = '<div class="it-ts">' + (it.t || '') + '</div><div>' + it.m + '</div>';
+  feed.insertBefore(d, feed.firstChild);
+  while (feed.children.length > 12) feed.removeChild(feed.lastChild);
+}
+window.applySpectralDelta = function(patch) {
+  if (patch.ts) document.getElementById('clock').textContent = patch.ts;
+  if (patch.sub) document.getElementById('sub').textContent = patch.sub;
+  if (patch.cards) patch.cards.forEach(function(c){ renderCard(c, true); });
+  if (patch.msg) addFeedItem({t: patch.ts || '', m: patch.msg});
+  if (patch.items) patch.items.slice().reverse().forEach(function(it){ addFeedItem(it); });
+};
+</script></body></html>"""
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        tvSubtitle = findViewById(R.id.tvSubtitle)
+        btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
         btnOpenProbe = findViewById(R.id.btnOpenProbe)
         btnToggleListen = findViewById(R.id.btnToggleListen)
         btnReqIndex = findViewById(R.id.btnReqIndex)
-        btnReqMissing = findViewById(R.id.btnReqMissing)
         btnClearLog = findViewById(R.id.btnClearLog)
         tvStatus = findViewById(R.id.tvStatus)
         spectrumView = findViewById(R.id.spectrumView)
+        tvHyperMetrics = findViewById(R.id.tvHyperMetrics)
         tvTransferProgress = findViewById(R.id.tvTransferProgress)
         pbTransfer = findViewById(R.id.pbTransfer)
         tvStats = findViewById(R.id.tvStats)
@@ -122,12 +186,33 @@ class MainActivity : AppCompatActivity() {
         cacheContainer = findViewById(R.id.cacheContainer)
         tvLog = findViewById(R.id.tvLog)
 
-        webViewer.settings.javaScriptEnabled = false
+        // Safe 100% offline WebView with JS enabled strictly for local Delta-DOM patching
+        webViewer.settings.javaScriptEnabled = true
+        webViewer.settings.blockNetworkLoads = true
+        webViewer.settings.allowFileAccess = false
         webViewer.settings.defaultTextEncodingName = "utf-8"
+        webViewer.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                val pending = pendingDeltaJson
+                if (pending != null && deltaDashboardLoaded) {
+                    pendingDeltaJson = null
+                    injectDeltaJsonIntoWebView(pending)
+                }
+            }
+        }
 
         btnOpenProbe.setOnClickListener {
             stopListening()
             startActivity(Intent(this, ProbeActivity::class.java))
+        }
+
+        btnSwitchEngine.setOnClickListener {
+            val wasRunning = isListening.get()
+            if (wasRunning) stopListening()
+            useHyperEngine = !useHyperEngine
+            updateEngineLabels()
+            if (wasRunning) startListening()
         }
 
         btnToggleListen.setOnClickListener {
@@ -138,26 +223,12 @@ class MainActivity : AppCompatActivity() {
             sendUplinkRequest("INDEX", "طلب فهرس السيرفر")
         }
 
-        btnReqMissing.setOnClickListener {
-            val tb = activeTransfers[lastIncompleteFileId]
-            if (tb == null || tb.completed) {
-                btnReqMissing.visibility = View.GONE
-                return@setOnClickListener
-            }
-            val missing = (0 until tb.totalChunks).filter { !tb.chunks.containsKey(it) }
-            if (missing.isEmpty()) {
-                btnReqMissing.visibility = View.GONE
-                return@setOnClickListener
-            }
-            val listStr = missing.take(12).joinToString(",")
-            sendUplinkRequest("MISS:${tb.fileId}:$listStr", "إعادة بث القطع الناقصة ($listStr)")
-        }
-
         btnClearLog.setOnClickListener {
             logLines.clear()
             tvLog.text = ""
         }
 
+        updateEngineLabels()
         updateStats()
     }
 
@@ -166,7 +237,164 @@ class MainActivity : AppCompatActivity() {
         stopListening()
     }
 
-    private fun createDemodulator(): TurboDemodulator {
+    private fun updateEngineLabels() {
+        if (useHyperEngine) {
+            btnSwitchEngine.text = "المحرك: ⚡ Hyper v2.0"
+            tvSubtitle.text = "360 حاملة OFDM (0.5-17.7 kHz) | حتى 82.7 kbps + Reed-Solomon + Delta-DOM"
+            appendLog("[MODE] تفعيل محرك Hyper-Live v2.0 (متوافق مع server_hyper.py)")
+        } else {
+            btnSwitchEngine.text = "المحرك: 📡 Turbo v1.1"
+            tvSubtitle.text = "وضع التوافق الخلفي: 20 قناة متوازية (~1.38 kbps — متوافق مع server_turbo.py)"
+            appendLog("[MODE] تفعيل محرك Turbo v1.1 الكلاسيكي (متوافق مع server_turbo.py)")
+        }
+    }
+
+    private fun createHyperDemodulator(): HyperLiveDemodulator {
+        return HyperLiveDemodulator(object : HyperDemodListener {
+            override fun onWidebandSpectrum(bars32: FloatArray, avgDb: Int, isLocked: Boolean, statusText: String) {
+                runOnUiThread {
+                    if (!isListening.get()) return@runOnUiThread
+                    spectrumView.updateLevels(bars32, isLocked)
+                    if (!isTransmitting.get()) {
+                        tvStatus.text = "الحالة: $statusText ($avgDb dB)"
+                    }
+                }
+            }
+
+            override fun onHyperPacket(
+                mode: Int,
+                pktType: Int,
+                streamId: Int,
+                seqIdx: Int,
+                totalChunks: Int,
+                flags: Int,
+                payload: ByteArray,
+                rsFixedBytes: Int,
+                evmDb: Double,
+                burstMs: Int
+            ) {
+                runOnUiThread {
+                    handleHyperPacket(mode, pktType, streamId, seqIdx, totalChunks, flags, payload, rsFixedBytes, evmDb, burstMs)
+                }
+            }
+
+            override fun onHyperError(reason: String, mode: Int, evmDb: Double) {
+                runOnUiThread {
+                    errorPacketsCount++
+                    lastModeLabel = HyperProtocol.modeName(mode)
+                    lastEvmDb = evmDb
+                    updateStats()
+                    appendLog(String.format(Locale.US, "[ERR✗] %s | %s | EVM=%.1f dB", reason, lastModeLabel, evmDb))
+                }
+            }
+        })
+    }
+
+    private fun handleHyperPacket(
+        mode: Int,
+        pktType: Int,
+        streamId: Int,
+        seqIdx: Int,
+        totalChunks: Int,
+        flags: Int,
+        payload: ByteArray,
+        rsFixedBytes: Int,
+        evmDb: Double,
+        burstMs: Int
+    ) {
+        okPacketsCount++
+        totalRsRepairedBytes += rsFixedBytes
+        lastModeLabel = HyperProtocol.modeName(mode)
+        lastEvmDb = evmDb
+
+        val rsTag = if (rsFixedBytes > 0) " | RS أصلح ${rsFixedBytes}B ✓" else ""
+        val typeName = HyperProtocol.pktTypeName(pktType)
+
+        if (pktType == HyperProtocol.PKT_LIVE_SNAPSHOT || pktType == HyperProtocol.PKT_DELTA_STREAM || pktType == HyperProtocol.PKT_INDEX) {
+            var data = payload
+            if ((flags and HyperProtocol.FLAG_ZLIB) != 0) {
+                try {
+                    data = inflateZlib(data)
+                } catch (e: Exception) {
+                    appendLog("[ERR ] فشل فك ضغط zlib: ${e.message}")
+                    updateStats()
+                    return
+                }
+            }
+
+            pbTransfer.progress = 100
+            when (pktType) {
+                HyperProtocol.PKT_LIVE_SNAPSHOT -> {
+                    val htmlStr = String(data, Charsets.UTF_8)
+                    deltaDashboardLoaded = true
+                    pendingDeltaJson = null
+                    showLiveWebDashboard(htmlStr, "لوحة البث اللحظي ($lastModeLabel | ${burstMs}ms)")
+                    tvTransferProgress.text = "⚡ تم فتح لوحة البث اللحظي في ${burstMs}ms (${data.size}B | EVM=${String.format(Locale.US, "%.1f", evmDb)} dB)$rsTag"
+                    appendLog(String.format(Locale.US, "[LIVE⚡] لوحة حية | %s | %dms | %dB | EVM=%.1fdB%s", lastModeLabel, burstMs, data.size, evmDb, rsTag))
+                }
+                HyperProtocol.PKT_DELTA_STREAM -> {
+                    val jsonStr = String(data, Charsets.UTF_8)
+                    deltaUpdatesCount++
+                    if (!deltaDashboardLoaded) {
+                        deltaDashboardLoaded = true
+                        pendingDeltaJson = jsonStr
+                        showLiveWebDashboard(FALLBACK_DELTA_HTML, "بث Hyper-Live اللحظي (التحاق فوري)")
+                    } else {
+                        injectDeltaJsonIntoWebView(jsonStr)
+                    }
+                    tvTransferProgress.text = "⚡ Delta #$deltaUpdatesCount وصل في ${burstMs}ms ($lastModeLabel | EVM=${String.format(Locale.US, "%.1f", evmDb)} dB)$rsTag"
+                    appendLog(String.format(Locale.US, "[DELTA⚡] #%d | %s | %dms | %dB | EVM=%.1fdB%s", deltaUpdatesCount, lastModeLabel, burstMs, data.size, evmDb, rsTag))
+                }
+                HyperProtocol.PKT_INDEX -> {
+                    val idxText = String(data, Charsets.UTF_8)
+                    tvTransferProgress.text = "✓ فهرس السيرفر وصل في ${burstMs}ms ($lastModeLabel)$rsTag"
+                    appendLog(String.format(Locale.US, "[INDEX✓] %s | %dms | %dB | EVM=%.1fdB%s", lastModeLabel, burstMs, data.size, evmDb, rsTag))
+                    renderIndex(idxText)
+                }
+            }
+            updateStats()
+            return
+        }
+
+        val existing = activeTransfers[streamId]
+        val tb = if (existing == null || existing.pktType != pktType || existing.totalChunks != totalChunks || existing.flags != flags) {
+            TransferBuffer(streamId, pktType, totalChunks, flags).also { activeTransfers[streamId] = it }
+        } else {
+            existing
+        }
+        tb.chunks[seqIdx] = payload
+        val gotCount = tb.chunks.size
+        val pct = (gotCount * 100) / max(1, tb.totalChunks)
+        pbTransfer.progress = pct
+        tvTransferProgress.text = "⚡ $typeName ($lastModeLabel): قطعة ${seqIdx + 1}/${tb.totalChunks} في ${burstMs}ms (EVM=${String.format(Locale.US, "%.1f", evmDb)} dB)$rsTag"
+        appendLog(String.format(Locale.US, "[OK ⚡] ID=%d | %s | قطعة %d/%d (%dB | %dms | EVM=%.1fdB%s)", streamId, lastModeLabel, seqIdx + 1, totalChunks, payload.size, burstMs, evmDb, rsTag))
+
+        if (gotCount == tb.totalChunks && !tb.completed) {
+            tb.completed = true
+            assembleAndFinishFile(tb, burstMs)
+        }
+        updateStats()
+    }
+
+    private fun showLiveWebDashboard(htmlStr: String, headerText: String) {
+        tvViewerHeader.text = "⚡ $headerText"
+        tvSavedPath.text = "تحديث DOM حي مباشر بدون إعادة تحميل الصفحة (وضع أوفلاين)"
+        tvTextViewer.visibility = View.GONE
+        imageViewer.visibility = View.GONE
+        webViewer.visibility = View.VISIBLE
+        webViewer.loadDataWithBaseURL("https://spectral.local/", htmlStr, "text/html", "utf-8", null)
+    }
+
+    private fun injectDeltaJsonIntoWebView(jsonStr: String) {
+        tvTextViewer.visibility = View.GONE
+        imageViewer.visibility = View.GONE
+        webViewer.visibility = View.VISIBLE
+        val quoted = JSONObject.quote(jsonStr)
+        val js = "try{if(window.applySpectralDelta){window.applySpectralDelta(JSON.parse($quoted));}}catch(e){}"
+        webViewer.evaluateJavascript(js, null)
+    }
+
+    private fun createLegacyDemodulator(): TurboDemodulator {
         return TurboDemodulator(
             minAvgAmp = 0.10,
             listener = object : TurboDemodListener {
@@ -174,105 +402,50 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!isListening.get()) return@runOnUiThread
                         spectrumView.updateLevels(laneLevels, isLocked)
-                        if (!isTransmitting.get()) {
-                            tvStatus.text = "الحالة: $stageText ($avgDb dB)"
-                        }
+                        if (!isTransmitting.get()) tvStatus.text = "الحالة: $stageText ($avgDb dB)"
                     }
                 }
-
                 override fun onSyncLocked(scorePct: Int) {
-                    runOnUiThread {
-                        appendLog("[SYNC] قفل تزامن 20 قناة متوازية ($scorePct%)")
-                    }
+                    runOnUiThread { appendLog("[SYNC] قفل 20 قناة Turbo v1.1 ($scorePct%)") }
                 }
-
                 override fun onChunkHeader(pktType: Int, fileId: Int, chunkIdx: Int, totalChunks: Int, payloadLen: Int, flags: Int) {
-                    val mLabel = TurboProtocol.mediaLabel(flags)
-                    runOnUiThread {
-                        appendLog("[HDR ] ID=$fileId | $mLabel | قطعة ${chunkIdx + 1}/$totalChunks ($payloadLen بايت)")
-                        tvTransferProgress.text = "جاري استقبال $mLabel (ID=$fileId) — قطعة ${chunkIdx + 1} من $totalChunks..."
-                    }
+                    runOnUiThread { tvTransferProgress.text = "Turbo v1.1: قطعة ${chunkIdx + 1}/$totalChunks ($payloadLen بايت)..." }
                 }
-
                 override fun onChunkProgress(fileId: Int, chunkIdx: Int, totalChunks: Int, pct: Int) {
                     runOnUiThread {
                         val tb = activeTransfers[fileId]
-                        val alreadyDone = tb?.chunks?.size ?: 0
-                        val overall = (((alreadyDone * 100) + pct) / max(1, totalChunks)).coerceIn(0, 100)
-                        pbTransfer.progress = overall
+                        val done = tb?.chunks?.size ?: 0
+                        pbTransfer.progress = (((done * 100) + pct) / max(1, totalChunks)).coerceIn(0, 100)
                     }
                 }
-
-                override fun onChunkPacket(
-                    pktType: Int,
-                    fileId: Int,
-                    chunkIdx: Int,
-                    totalChunks: Int,
-                    flags: Int,
-                    payload: ByteArray,
-                    crcHex: String
-                ) {
+                override fun onChunkPacket(pktType: Int, fileId: Int, chunkIdx: Int, totalChunks: Int, flags: Int, payload: ByteArray, crcHex: String) {
                     runOnUiThread {
-                        handleChunkReceived(pktType, fileId, chunkIdx, totalChunks, flags, payload, crcHex)
+                        okPacketsCount++
+                        lastModeLabel = "Turbo v1.1 (1.38k)"
+                        val existing = activeTransfers[fileId]
+                        val tb = if (existing == null || existing.pktType != pktType || existing.totalChunks != totalChunks || existing.flags != flags) {
+                            TransferBuffer(fileId, pktType, totalChunks, flags).also { activeTransfers[fileId] = it }
+                        } else existing
+                        tb.chunks[chunkIdx] = payload
+                        val gotCount = tb.chunks.size
+                        pbTransfer.progress = (gotCount * 100) / max(1, tb.totalChunks)
+                        appendLog("[OK ✓] Turbo v1.1 ID=$fileId | قطعة ${chunkIdx + 1}/${tb.totalChunks} ($crcHex)")
+                        if (gotCount == tb.totalChunks && !tb.completed) {
+                            tb.completed = true
+                            assembleAndFinishFile(tb, 0)
+                        }
+                        updateStats()
                     }
                 }
-
                 override fun onCrcError(fileId: Int, chunkIdx: Int, totalChunks: Int, expectedHex: String, actualHex: String) {
                     runOnUiThread {
-                        crcErrorsCount++
+                        errorPacketsCount++
                         updateStats()
-                        appendLog("[CRC✗] تلف قطعة ${chunkIdx + 1}/$totalChunks (ID=$fileId) | متوقع=$expectedHex وصل=$actualHex")
-                        updateMissingButton(fileId)
+                        appendLog("[CRC✗] Turbo v1.1 تلف قطعة ${chunkIdx + 1}/$totalChunks")
                     }
                 }
             }
         )
-    }
-
-    private fun handleChunkReceived(
-        pktType: Int,
-        fileId: Int,
-        chunkIdx: Int,
-        totalChunks: Int,
-        flags: Int,
-        payload: ByteArray,
-        crcHex: String
-    ) {
-        okChunksCount++
-        val existing = activeTransfers[fileId]
-        val tb = if (existing == null || existing.pktType != pktType || existing.totalChunks != totalChunks || existing.flags != flags) {
-            TransferBuffer(fileId, pktType, totalChunks, flags).also { activeTransfers[fileId] = it }
-        } else {
-            existing
-        }
-        tb.chunks[chunkIdx] = payload
-
-        val gotCount = tb.chunks.size
-        val pct = (gotCount * 100) / max(1, tb.totalChunks)
-        pbTransfer.progress = pct
-        tvTransferProgress.text = "✓ قطعة ${chunkIdx + 1}/${tb.totalChunks} سليمة ($crcHex) — الإجمالي: $gotCount/${tb.totalChunks} ($pct%)"
-        appendLog("[OK ✓] ID=$fileId | قطعة ${chunkIdx + 1}/${tb.totalChunks} (${payload.size}B | CRC=$crcHex)")
-
-        if (gotCount == tb.totalChunks && !tb.completed) {
-            tb.completed = true
-            btnReqMissing.visibility = View.GONE
-            assembleAndFinish(tb)
-        } else {
-            updateMissingButton(fileId)
-        }
-        updateStats()
-    }
-
-    private fun updateMissingButton(fileId: Int) {
-        val tb = activeTransfers[fileId] ?: return
-        if (tb.completed || tb.totalChunks <= 1) return
-        val missing = (0 until tb.totalChunks).filter { !tb.chunks.containsKey(it) }
-        if (missing.isNotEmpty()) {
-            lastIncompleteFileId = fileId
-            val missStr = missing.take(8).joinToString(",")
-            btnReqMissing.text = "طلب القطع الناقصة (ID=$fileId: $missStr)"
-            btnReqMissing.visibility = View.VISIBLE
-        }
     }
 
     private fun inflateZlib(input: ByteArray): ByteArray {
@@ -292,14 +465,14 @@ class MainActivity : AppCompatActivity() {
         return out.toByteArray()
     }
 
-    private fun assembleAndFinish(tb: TransferBuffer) {
+    private fun assembleAndFinishFile(tb: TransferBuffer, lastBurstMs: Int) {
         val merged = ByteArrayOutputStream()
         for (i in 0 until tb.totalChunks) {
             val part = tb.chunks[i] ?: return
             merged.write(part)
         }
         var data = merged.toByteArray()
-        val isCompressed = (tb.flags and TurboProtocol.FLAG_ZLIB) != 0
+        val isCompressed = (tb.flags and HyperProtocol.FLAG_ZLIB) != 0
         if (isCompressed) {
             try {
                 data = inflateZlib(data)
@@ -311,14 +484,11 @@ class MainActivity : AppCompatActivity() {
 
         if (tb.pktType == TurboProtocol.PKT_INDEX) {
             val idxText = String(data, Charsets.UTF_8)
-            appendLog("[INDEX] استلام فهرس القرص كاملاً (${data.size} بايت)")
-            tvTransferProgress.text = "✓ تم استلام فهرس السيرفر بنجاح!"
+            appendLog("[INDEX] استلام فهرس القرص (${data.size} بايت)")
             renderIndex(idxText)
-            Toast.makeText(this, "تم تحديث فهرس السيرفر!", Toast.LENGTH_SHORT).show()
             return
         }
 
-        // استخراج اسم الملف قبل البايت الصفري \0
         var sepIdx = -1
         for (i in data.indices) {
             if (data[i].toInt() == 0) {
@@ -341,11 +511,12 @@ class MainActivity : AppCompatActivity() {
         )
         savedFiles[safeName] = record
 
-        tvTransferProgress.text = "✓ اكتمل استلام وحفظ '$safeName' (${fileBytes.size} بايت)!"
-        appendLog("[SAVE] حفظ '$safeName' (${fileBytes.size} بايت) -> $savedPath")
+        val msInfo = if (lastBurstMs > 0) " (${lastBurstMs}ms)" else ""
+        tvTransferProgress.text = "✓ اكتمل وحُفظ '$safeName' (${fileBytes.size} بايت)$msInfo!"
+        appendLog("[SAVE] '$safeName' (${fileBytes.size}B) -> $savedPath")
         displayFile(record)
         renderCacheList()
-        Toast.makeText(this, "تم استلام وحفظ $safeName بنجاح!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "تم استلام وحفظ $safeName!", Toast.LENGTH_SHORT).show()
     }
 
     private fun renderIndex(raw: String) {
@@ -363,26 +534,24 @@ class MainActivity : AppCompatActivity() {
             val id = parts[0].trim()
             val name = parts[1].trim()
             val sz = if (parts.size >= 3) parts[2].trim() else ""
-            val kind = if (parts.size >= 4) parts[3].trim() else "FILE"
-            val icon = when (kind) {
-                "WEB" -> "🌐"
-                "IMG" -> "🖼️"
-                "TXT" -> "📄"
-                else -> "📦"
+            val low = name.lowercase(Locale.US)
+            val icon = when {
+                low.endsWith(".html") || low.endsWith(".htm") -> "🌐"
+                low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".webp") -> "🖼️"
+                else -> "📄"
             }
-
             val btn = Button(this).apply {
                 isAllCaps = false
-                textSize = 14f
+                textSize = 13.5f
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
                 setBackgroundColor(0xFF1E293B.toInt())
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                lp.setMargins(0, 8, 0, 0)
+                lp.setMargins(0, 6, 0, 0)
                 layoutParams = lp
-                setPadding(20, 18, 20, 18)
+                setPadding(18, 14, 18, 14)
                 text = "$icon  [$id] $name  (${sz} B)"
                 setOnClickListener {
                     sendUplinkRequest("FILE:$id", "طلب بث $name")
@@ -393,6 +562,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun displayFile(rec: SavedTurboFile) {
+        deltaDashboardLoaded = false
         tvViewerHeader.text = "الملف المستلم: ${rec.fileName} (${rec.rawBytes.size} بايت)"
         tvSavedPath.text = "محفوظ فعلياً في: ${rec.savedLocation}"
 
@@ -401,19 +571,19 @@ class MainActivity : AppCompatActivity() {
         imageViewer.visibility = View.GONE
 
         when (rec.mediaType) {
-            TurboProtocol.MEDIA_HTML -> {
+            HyperProtocol.MEDIA_HTML, HyperProtocol.MEDIA_LIVE_DASH -> {
                 val htmlStr = String(rec.rawBytes, Charsets.UTF_8)
                 webViewer.visibility = View.VISIBLE
-                webViewer.loadDataWithBaseURL(null, htmlStr, "text/html", "utf-8", null)
+                webViewer.loadDataWithBaseURL("https://spectral.local/", htmlStr, "text/html", "utf-8", null)
             }
-            TurboProtocol.MEDIA_IMAGE -> {
+            HyperProtocol.MEDIA_IMAGE -> {
                 val bmp = BitmapFactory.decodeByteArray(rec.rawBytes, 0, rec.rawBytes.size)
                 if (bmp != null) {
                     imageViewer.setImageBitmap(bmp)
                     imageViewer.visibility = View.VISIBLE
                 } else {
                     tvTextViewer.visibility = View.VISIBLE
-                    tvTextViewer.text = "تم حفظ ملف الصورة (${rec.rawBytes.size} بايت) في ${rec.savedLocation}"
+                    tvTextViewer.text = "تم حفظ الصورة (${rec.rawBytes.size} بايت) في ${rec.savedLocation}"
                 }
             }
             else -> {
@@ -428,8 +598,8 @@ class MainActivity : AppCompatActivity() {
         cacheContainer.removeAllViews()
         for (rec in savedFiles.values.reversed()) {
             val icon = when (rec.mediaType) {
-                TurboProtocol.MEDIA_HTML -> "🌐"
-                TurboProtocol.MEDIA_IMAGE -> "🖼️"
+                HyperProtocol.MEDIA_HTML -> "🌐"
+                HyperProtocol.MEDIA_IMAGE -> "🖼️"
                 else -> "💾"
             }
             val btn = Button(this).apply {
@@ -443,7 +613,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 lp.setMargins(0, 6, 0, 0)
                 layoutParams = lp
-                setPadding(18, 14, 18, 14)
+                setPadding(16, 12, 16, 12)
                 text = "$icon  ${rec.fileName}  (${rec.rawBytes.size}B | ${rec.receivedAt})"
                 setOnClickListener { displayFile(rec) }
             }
@@ -454,11 +624,11 @@ class MainActivity : AppCompatActivity() {
     private fun mimeForFile(name: String, mediaType: Int): String {
         val low = name.lowercase(Locale.US)
         return when {
-            low.endsWith(".html") || low.endsWith(".htm") || mediaType == TurboProtocol.MEDIA_HTML -> "text/html"
+            low.endsWith(".html") || low.endsWith(".htm") || mediaType == HyperProtocol.MEDIA_HTML -> "text/html"
             low.endsWith(".png") -> "image/png"
             low.endsWith(".jpg") || low.endsWith(".jpeg") -> "image/jpeg"
             low.endsWith(".webp") -> "image/webp"
-            mediaType == TurboProtocol.MEDIA_TEXT || low.endsWith(".txt") -> "text/plain"
+            mediaType == HyperProtocol.MEDIA_TEXT || low.endsWith(".txt") -> "text/plain"
             else -> "application/octet-stream"
         }
     }
@@ -515,10 +685,10 @@ class MainActivity : AppCompatActivity() {
     private fun sendUplinkRequest(cmd: String, label: String) {
         if (isTransmitting.get()) return
         isTransmitting.set(true)
-        tvStatus.text = "جاري بث نبضة إيقاظ السيرفر ($label) على 6.2-7.0 kHz..."
-        appendLog("[TX  ] بث طلب '$cmd' (6201-7020 Hz) لإيقاظ السيرفر...")
+        tvStatus.text = "جاري بث نبضة الطلب ($label)..."
+        appendLog("[TX  ] بث طلب '$cmd'")
 
-        thread(name = "TurboTxThread") {
+        thread(name = "SpectralTxThread") {
             var track: AudioTrack? = null
             try {
                 val pcm = TurboProtocol.synthesizeUplinkRequestPcm(cmd, 0.85)
@@ -558,9 +728,6 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                 }
                 isTransmitting.set(false)
-                runOnUiThread {
-                    appendLog("[TX✓ ] انتهى بث الطلب — بانتظار البث السريع على 20 قناة")
-                }
             }
         }
     }
@@ -590,15 +757,22 @@ class MainActivity : AppCompatActivity() {
         if (isListening.getAndSet(true)) return
         btnToggleListen.text = "إيقاف الاستقبال"
         btnToggleListen.setBackgroundColor(ContextCompat.getColor(this, R.color.accent_red))
-        demodulator = createDemodulator()
 
-        rxThread = thread(name = "TurboRxThread") {
+        if (useHyperEngine) {
+            hyperDemod = createHyperDemodulator()
+            legacyDemod = null
+        } else {
+            legacyDemod = createLegacyDemodulator()
+            hyperDemod = null
+        }
+
+        rxThread = thread(name = "HyperRxThread") {
             val minBuf = AudioRecord.getMinBufferSize(
-                TurboProtocol.SAMPLE_RATE,
+                HyperProtocol.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
-            val bufBytes = maxOf(minBuf * 2, 8192)
+            val bufBytes = maxOf(minBuf * 4, 16384)
             val sources = listOf(
                 MediaRecorder.AudioSource.UNPROCESSED to "UNPROCESSED (خام)",
                 MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
@@ -608,7 +782,7 @@ class MainActivity : AppCompatActivity() {
             var srcName = ""
             for ((src, name) in sources) {
                 try {
-                    val rec = AudioRecord(src, TurboProtocol.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
+                    val rec = AudioRecord(src, HyperProtocol.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
                     if (rec.state == AudioRecord.STATE_INITIALIZED) {
                         recorder = rec
                         srcName = name
@@ -627,7 +801,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             runOnUiThread {
-                appendLog("[MIC ] الاستعداد الصامت نشط ($srcName | 20 قناة متوازية)")
+                val engName = if (useHyperEngine) "Hyper-Live v2.0 (360 حاملة)" else "Turbo v1.1 (20 قناة)"
+                appendLog("[MIC ] الاستقبال نشط ($srcName | $engName)")
             }
 
             val chunk = ShortArray(2048)
@@ -636,7 +811,11 @@ class MainActivity : AppCompatActivity() {
                 while (isListening.get()) {
                     val read = recorder.read(chunk, 0, chunk.size)
                     if (read > 0 && !isTransmitting.get()) {
-                        demodulator?.feed(chunk, read)
+                        if (useHyperEngine) {
+                            hyperDemod?.feed(chunk, read)
+                        } else {
+                            legacyDemod?.feed(chunk, read)
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -654,20 +833,22 @@ class MainActivity : AppCompatActivity() {
     private fun stopListening() {
         isListening.set(false)
         rxThread = null
-        btnToggleListen.text = "تفعيل الاستعداد الصامت"
+        btnToggleListen.text = "تفعيل الاستقبال اللحظي ⚡"
         btnToggleListen.setBackgroundColor(ContextCompat.getColor(this, R.color.accent_green))
         tvStatus.text = "الحالة: متوقف"
         spectrumView.clearLevels()
     }
 
     private fun updateStats() {
-        tvStats.text = "القطع السليمة: $okChunksCount | أخطاء CRC-16: $crcErrorsCount | ملفات مكتملة: ${savedFiles.size}"
+        val evmStr = if (lastEvmDb > 0.0) String.format(Locale.US, "%.1f dB", lastEvmDb) else "—"
+        tvHyperMetrics.text = "السرعة: $lastModeLabel | EVM: $evmStr | RS أصلح: ${totalRsRepairedBytes}B | دلتا: $deltaUpdatesCount"
+        tvStats.text = "حزم سليمة: $okPacketsCount | أخطاء: $errorPacketsCount | ملفات مكتملة: ${savedFiles.size}"
     }
 
     private fun appendLog(msg: String) {
         val ts = timeFmt.format(Date())
         logLines.addFirst("[$ts] $msg")
-        while (logLines.size > 40) logLines.removeLast()
+        while (logLines.size > 45) logLines.removeLast()
         tvLog.text = logLines.joinToString("\n")
     }
 }

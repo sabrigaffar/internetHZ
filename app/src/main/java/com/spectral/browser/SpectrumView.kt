@@ -15,7 +15,7 @@ class SpectrumView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private val levels = FloatArray(TurboProtocol.DL_LANES)
+    private var levels = FloatArray(32) { 0.03f }
     private var isLocked = false
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -34,6 +34,9 @@ class SpectrumView @JvmOverloads constructor(
     private val rect = RectF()
 
     fun updateLevels(newLevels: FloatArray, locked: Boolean) {
+        if (levels.size != newLevels.size && newLevels.isNotEmpty()) {
+            levels = FloatArray(newLevels.size) { 0.03f }
+        }
         val n = min(levels.size, newLevels.size)
         for (i in 0 until n) {
             levels[i] = max(0.03f, min(1.0f, newLevels[i]))
@@ -59,13 +62,13 @@ class SpectrumView @JvmOverloads constructor(
 
         canvas.drawLine(12f, h * 0.5f, w - 12f, h * 0.5f, gridPaint)
 
-        val padX = 14f
+        val padX = 12f
         val padY = 10f
         val usableW = w - padX * 2f
         val usableH = h - padY * 2f
-        val count = levels.size
+        val count = max(1, levels.size)
         val slotW = usableW / count
-        val barW = slotW * 0.68f
+        val barW = max(3f, slotW * 0.68f)
         val paint = if (isLocked) barPaintLocked else barPaintIdle
 
         for (i in 0 until count) {
@@ -73,7 +76,7 @@ class SpectrumView @JvmOverloads constructor(
             val barH = max(6f, usableH * levels[i])
             val top = h - padY - barH
             rect.set(left, top, left + barW, h - padY)
-            canvas.drawRoundRect(rect, 6f, 6f, paint)
+            canvas.drawRoundRect(rect, 5f, 5f, paint)
         }
     }
 }
