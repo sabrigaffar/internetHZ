@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
@@ -55,6 +56,7 @@ data class SavedTurboFile(
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var btnOpenProbe: Button
     private lateinit var btnToggleListen: Button
     private lateinit var btnReqIndex: Button
     private lateinit var btnReqMissing: Button
@@ -99,6 +101,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        btnOpenProbe = findViewById(R.id.btnOpenProbe)
         btnToggleListen = findViewById(R.id.btnToggleListen)
         btnReqIndex = findViewById(R.id.btnReqIndex)
         btnReqMissing = findViewById(R.id.btnReqMissing)
@@ -121,6 +124,11 @@ class MainActivity : AppCompatActivity() {
 
         webViewer.settings.javaScriptEnabled = false
         webViewer.settings.defaultTextEncodingName = "utf-8"
+
+        btnOpenProbe.setOnClickListener {
+            stopListening()
+            startActivity(Intent(this, ProbeActivity::class.java))
+        }
 
         btnToggleListen.setOnClickListener {
             if (isListening.get()) stopListening() else checkPermissionAndStart()
