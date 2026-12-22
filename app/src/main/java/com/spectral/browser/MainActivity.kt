@@ -231,8 +231,11 @@ class MainActivity : AppCompatActivity() {
         crcHex: String
     ) {
         okChunksCount++
-        val tb = activeTransfers.getOrPut(fileId) {
-            TransferBuffer(fileId, pktType, totalChunks, flags)
+        val existing = activeTransfers[fileId]
+        val tb = if (existing == null || existing.pktType != pktType || existing.totalChunks != totalChunks || existing.flags != flags) {
+            TransferBuffer(fileId, pktType, totalChunks, flags).also { activeTransfers[fileId] = it }
+        } else {
+            existing
         }
         tb.chunks[chunkIdx] = payload
 
